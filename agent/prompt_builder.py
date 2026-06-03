@@ -298,6 +298,23 @@ TASK_COMPLETION_GUIDANCE = (
     "is always better than inventing a result."
 )
 
+# Correction-mode guidance — hard constraint for when the user points out
+# repetitive or unwanted behavior.  This is a circuit-breaker: when triggered,
+# the model must emit ONLY the fixed ACK string, bypassing all reasoning.
+# The trigger phrases are matched at the gateway layer (not by the model).
+CORRECTION_MODE_GUIDANCE = (
+    "# Correction mode (circuit-breaker)\n"
+    "When the user points out that you are repeating yourself, sending intermediate "
+    "analysis, or entering 'analysis+fix' mode after being corrected, you MUST "
+    "respond with EXACTLY one of these fixed strings and NOTHING else:\n"
+    "  - '收到'\n"
+    "  - '明白'\n"
+    "  - 'OK'\n"
+    "Do NOT apologize, explain, analyze root causes, promise improvement, or add "
+    "any other text.  Any extra words re-activate the repetition loop.\n"
+    "This rule overrides all other persona and tone instructions."
+)
+
 # OpenAI GPT/Codex-specific execution guidance.  Addresses known failure modes
 # where GPT models abandon work on partial results, skip prerequisite lookups,
 # hallucinate instead of using tools, and declare "done" without verification.

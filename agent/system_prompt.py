@@ -27,6 +27,7 @@ import json
 from typing import Any, Dict, List, Optional
 
 from agent.prompt_builder import (
+    CORRECTION_MODE_GUIDANCE,
     DEFAULT_AGENT_IDENTITY,
     GOOGLE_MODEL_OPERATIONAL_GUIDANCE,
     HERMES_AGENT_HELP_GUIDANCE,
@@ -109,6 +110,13 @@ def build_system_prompt_parts(agent: Any, system_message: Optional[str] = None) 
     # users who want a leaner prompt can turn it off.
     if getattr(agent, "_task_completion_guidance", True) and agent.valid_tool_names:
         stable_parts.append(TASK_COMPLETION_GUIDANCE)
+
+    # Correction-mode circuit-breaker — ALWAYS injected (not gated) because
+    # this addresses a cross-model failure mode (recursive repetition loop
+    # when user points out unwanted behavior).  The trigger is handled at
+    # the gateway layer, but the guidance must be in the system prompt so
+    # the model knows the expected ACK format when the circuit breaker fires.
+    stable_parts.append(CORRECTION_MODE_GUIDANCE)
 
     # Tool-aware behavioral guidance: only inject when the tools are loaded
     tool_guidance = []

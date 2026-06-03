@@ -560,6 +560,49 @@ def _uses_telegram_observed_group_context(channel_prompt: Optional[str]) -> bool
     return bool(channel_prompt and _TELEGRAM_OBSERVED_CONTEXT_PROMPT_MARKER in channel_prompt)
 
 
+# ── Correction-mode circuit-breaker keywords ──────────────────────────
+# These are matched at the gateway layer (before the LLM sees the message)
+# so that correction-intent messages bypass inference entirely.
+_CORRECTION_KEYWORDS: frozenset[str] = frozenset(
+    [
+        "重复发送",
+        "重复回复",
+        "你又在",
+        "你又在重复",
+        "不要分析",
+        "别分析",
+        "别解释",
+        "不要解释",
+        "stop apologizing",
+        "stop explaining",
+        "don't apologize",
+        "don't explain",
+        "just ack",
+        "just say ok",
+        "收到就行",
+        "明白就行",
+        "ok就行",
+        "别废话",
+        "少说两句",
+        "你话太多",
+        "简洁点",
+    ]
+)
+
+
+_CORRECTION_ACKS: tuple[str, ...] = ("收到", "明白", "OK", "Roger", "Ack")
+
+
+def _is_correction_intent(message: str) -> bool:
+    """Return True if the user message is a pure correction / stop signal."""
+    text = message.strip().lower()
+    # Exact short matches first
+    if text in {"收到", "明白", "ok", "roger", "ack", "好", "知道了", "行", "可以"}:
+        return True
+    # Keyword containment
+    return any(kw in text for kw in _CORRECTION_KEYWORDS)
+
+
 def _build_gateway_agent_history(
     history: List[Dict[str, Any]],
     *,
@@ -9344,6 +9387,31 @@ class GatewayRunner:
             history=history,
         )
         if message_text is None:
+            return
+
+        # ── Correction-mode circuit breaker ─────────────────────────────
+        # If the user is telling us to stop repeating / analyzing, bypass
+        # the LLM entirely and emit a fixed ACK.  This prevents the
+        # recursive "analysis + fix" loop that the prompt-layer guidance
+        # alone cannot reliably stop.
+        # ----------------------------------------------------------------
+        if _is_correction_intent(message_text):
+            import random
+            ack = random.choice(_CORRECTION_ACKS)
+            adapter = self.adapters.get(source.platform)
+            if adapter:
+                try:
+                    metadata = self._thread_metadata_for_source(source)
+                except Exception:
+                    metadata = None
+                await adapter.send(source.chat_id, ack, metadata=metadata)
+            # Persist the user message so history stays intact, but do NOT
+            # persist an assistant turn (the ACK is synthetic).
+            if session_key:
+                self.session_store.append_to_transcript(
+                    session_key,
+                    {"role": "user", "content": message_text},
+                )
             return
 
         # Bind this gateway run generation to the adapter's active-session
